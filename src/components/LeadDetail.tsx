@@ -39,6 +39,7 @@ type Props = {
   onApprove: () => void;
   onDiscard: () => void;
   onRestore: () => void;
+  onDelete: () => void;
   onMove: (s: StageId) => void;
   onAddNote: (t: string) => void;
   onRemoveNote: (noteId: string) => void;
@@ -57,6 +58,7 @@ export function LeadDetail({
   onApprove,
   onDiscard,
   onRestore,
+  onDelete,
   onMove,
   onAddNote,
   onRemoveNote,
@@ -243,6 +245,15 @@ export function LeadDetail({
                 <p className="rounded-xl bg-surface px-3 py-3 text-sm text-muted">Nenhuma tarefa para este lead.</p>
               )}
             </section>
+
+            <div className="border-t border-line/70 pt-3">
+              <button
+                onClick={onDelete}
+                className="-ml-2 flex h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold text-danger hover:bg-danger-soft"
+              >
+                <IconTrash width={16} height={16} /> Excluir lead
+              </button>
+            </div>
           </div>
 
           {/* Coluna de notas, com cara de conversa */}

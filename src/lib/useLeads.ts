@@ -252,6 +252,20 @@ export function useLeads({ onNovos }: { onNovos?: (leads: Lead[]) => void } = {}
     removeNote: (id: string, noteId: string) =>
       update(id, (l) => ({ ...l, notas: l.notas.filter((n) => n.id !== noteId) })),
 
+    // Apaga de vez o lead e as tarefas dele (diferente de descartar, que mantém o histórico)
+    deleteLead: (id: string) =>
+      setData(
+        (d) => d && { leads: d.leads.filter((l) => l.id !== id), tarefas: d.tarefas.filter((t) => t.leadId !== id) },
+      ),
+    undeleteLead: (lead: Lead, tarefas: Task[]) =>
+      setData((d) => {
+        if (!d || d.leads.some((l) => l.id === lead.id)) return d;
+        return {
+          leads: [...d.leads, lead].sort((a, b) => b.entrada - a.entrada),
+          tarefas: [...d.tarefas, ...tarefas],
+        };
+      }),
+
     // Lead novo chegando: entra no funil e já cria a tarefa do dia
     simulateNew: (settings: Settings) => {
       const now = Date.now();

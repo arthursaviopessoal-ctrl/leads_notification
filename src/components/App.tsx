@@ -173,6 +173,16 @@ export default function App() {
     withUndo(lead, msg, () => api.moveTo(id, stage));
   };
 
+  // Apaga de vez (lead errado, teste, duplicado). Descartar é outra coisa: mantém o histórico.
+  const excluir = (lead: Lead) => {
+    const suas = tarefas.filter((t) => t.leadId === lead.id);
+    const junto = suas.length ? ` e ${suas.length === 1 ? "a tarefa dele" : `as ${suas.length} tarefas dele`}` : "";
+    if (!confirm(`Excluir ${lead.nome}${junto}?\n\nO lead some do sistema e dos gráficos. Para só tirar do funil, use Descartar.`)) return;
+    api.deleteLead(lead.id);
+    setOpenId(null);
+    setToast({ msg: `Lead excluído: ${lead.nome}`, undo: () => api.undeleteLead(lead, suas) });
+  };
+
   // Chamou no WhatsApp: registra o contato (tira do lembrete)
   const contatar = (id: string) => {
     const lead = leads.find((l) => l.id === id);
@@ -510,6 +520,7 @@ export default function App() {
           }}
           onDiscard={() => setDiscardId(openLead.id)}
           onRestore={() => api.restore(openLead.id)}
+          onDelete={() => excluir(openLead)}
           onMove={(s) => move(openLead.id, s)}
           onAddNote={(t) => api.addNote(openLead.id, t)}
           onRemoveNote={(n) => api.removeNote(openLead.id, n)}
