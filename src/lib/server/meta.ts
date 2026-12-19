@@ -59,7 +59,9 @@ const limpar = (s: string) => s.replace(/_/g, " ").replace(/\s+/g, " ").trim();
 
 function formatarTelefone(bruto: string) {
   const d = bruto.replace(/\D/g, "");
-  const br = d.length === 11 ? `55${d}` : d; // veio sem o +55
+  if (d.length < 8) return "Não informado"; // ex.: lead de teste do Meta
+  const semPais = !bruto.trim().startsWith("+") && (d.length === 10 || d.length === 11);
+  const br = semPais ? `55${d}` : d;
   if (br.length === 13 && br.startsWith("55")) {
     return `+55 ${br.slice(2, 4)} ${br.slice(4, 9)}-${br.slice(9)}`;
   }
@@ -70,11 +72,13 @@ function formatarTelefone(bruto: string) {
 }
 
 // Tenta casar o texto com uma das opções cadastradas (ignorando acento, R$, pontuação)
-function casar(texto: string, opcoes: string[]) {
+// parcial: aceita só um pedaço da opção ("Epic" → "Epic Barra"). Não serve pra faixa de valor.
+function casar(texto: string, opcoes: string[], parcial = false) {
   const t = normalizar(texto).replace(/\br\b/g, "").replace(/\s+/g, " ").trim();
+  if (!t) return undefined;
   return opcoes.find((o) => {
     const n = normalizar(o).replace(/\br\b/g, "").replace(/\s+/g, " ").trim();
-    return n === t || t.includes(n) || n.includes(t);
+    return n === t || t.includes(n) || (parcial && n.includes(t));
   });
 }
 
@@ -98,9 +102,10 @@ export function converterLeadMeta(m: LeadMeta, opcoes = DEFAULT_SETTINGS): Lead 
   const extras: string[] = [];
 
   for (const c of m.field_data ?? []) {
-    const valor = limpar((c.values ?? []).join(", "));
-    if (!valor) continue;
     const papel = papelDoCampo(c.name);
+    const bruto = (c.values ?? []).join(", ");
+    const valor = papel === "email" ? bruto.trim() : limpar(bruto); // e-mail pode ter "_"
+    if (!valor) continue;
     if (papel && !campos[papel]) campos[papel] = valor;
     else extras.push(`${limpar(c.name).replace(/\?$/, "")}: ${valor}`);
   }
@@ -111,7 +116,7 @@ export function converterLeadMeta(m: LeadMeta, opcoes = DEFAULT_SETTINGS): Lead 
   // Empreendimento: resposta do formulário; se não tiver, procura no nome do anúncio/campanha
   const pistas = [campos.imovel, m.ad_name, m.campaign_name].filter(Boolean) as string[];
   const imovel =
-    pistas.map((p) => casar(p, opcoes.empreendimentos) ?? opcoes.empreendimentos.find((e) => normalizar(p).includes(normalizar(e)))).find(Boolean) ??
+    pistas.map((p) => casar(p, opcoes.empreendimentos, true) ?? opcoes.empreendimentos.find((e) => normalizar(p).includes(normalizar(e)))).find(Boolean) ??
     campos.imovel ??
     "Não informado";
 

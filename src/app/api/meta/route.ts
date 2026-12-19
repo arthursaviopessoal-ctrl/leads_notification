@@ -10,10 +10,8 @@
 //   META_PAGE_TOKEN     token de acesso da Página, de longa duração
 //   META_GRAPH_VERSION  opcional (padrão v23.0)
 
-import { whatsappLink } from "@/lib/leads";
-import { assinaturaValida, buscarLeadMeta, converterLeadMeta, LeadMeta, metaEnv } from "@/lib/server/meta";
-import { configEfetiva, receberLead } from "@/lib/server/store";
-import { enviarLead, explicar, resolverChat, telegramToken } from "@/lib/server/telegram";
+import { assinaturaValida, buscarLeadMeta, LeadMeta, metaEnv } from "@/lib/server/meta";
+import { processarLead } from "@/lib/server/receber";
 
 const dev = process.env.NODE_ENV === "development";
 
@@ -54,10 +52,6 @@ export async function POST(request: Request) {
   }
   if (aviso.object !== "page") return Response.json({ ok: true, ignorado: true });
 
-  // Telegram: segue o "Avisar quando chegar lead novo" das Configurações.
-  // Se as Configurações ainda não foram salvas no servidor, usa o TELEGRAM_CHAT_ID.
-  const { salva, cfg } = await configEfetiva();
-  const chatId = salva ? (cfg.telegramAtivo ? resolverChat(cfg.telegramChatId) : null) : resolverChat();
   const resultados: { lead: string; novo?: boolean; telegram?: string; erro?: string }[] = [];
 
   for (const entry of aviso.entry ?? []) {
@@ -69,20 +63,7 @@ export async function POST(request: Request) {
         const meta: LeadMeta =
           dev && ch.value.field_data ? { ...(ch.value as LeadMeta), id: leadgenId } : await buscarLeadMeta(leadgenId);
 
-        const lead = converterLeadMeta(meta, cfg);
-        const novo = await receberLead(lead);
-        const r: (typeof resultados)[number] = { lead: lead.id, novo };
-
-        if (novo && telegramToken() && chatId) {
-          const t = await enviarLead(
-            { ...lead, whatsappUrl: whatsappLink(lead, cfg.mensagemWhatsApp) },
-            chatId,
-          );
-          r.telegram = t.ok ? "enviado" : explicar(t.description);
-        } else if (novo) {
-          r.telegram = "desligado ou não configurado";
-        }
-        resultados.push(r);
+        resultados.push(await processarLead(meta));
       } catch (e) {
         console.error(`[meta] lead ${leadgenId}:`, e);
         resultados.push({ lead: leadgenId, erro: e instanceof Error ? e.message : String(e) });
