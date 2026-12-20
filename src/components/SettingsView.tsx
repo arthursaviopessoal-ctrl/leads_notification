@@ -1,20 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Settings, whatsappLink } from "@/lib/leads";
-import { TelegramChat, TelegramStatus, telegramChats, telegramStatus, telegramTeste } from "@/lib/telegram";
+import { Saude, Settings, whatsappLink } from "@/lib/leads";
+import { TelegramChat, TelegramStatus, telegramChats, telegramSalvar, telegramStatus, telegramTeste } from "@/lib/telegram";
 import { IconPlus, IconX } from "./icons";
+
+type Destino = Pick<Settings, "telegramAtivo" | "telegramChatId">;
 
 type Props = {
   settings: Settings;
   onChange: (patch: Partial<Settings>) => void;
+  saude: Saude | null;
+  onConferir: () => Promise<void>;
+  onTelegram: (t: Destino) => void;
   onSimulate: () => void;
   onResetLeads: () => void;
   onClearLeads: () => void;
   onResetSettings: () => void;
 };
 
-export function SettingsView({ settings, onChange, onSimulate, onResetLeads, onClearLeads, onResetSettings }: Props) {
+export function SettingsView({ settings, onChange, saude, onConferir, onTelegram, onSimulate, onResetLeads, onClearLeads, onResetSettings }: Props) {
   const exemplo = whatsappLink({ telefone: "+55 82 99999-0000", nome: "Wellen Fernandes", imovel: "Epic Barra" }, settings.mensagemWhatsApp);
   const preview = settings.mensagemWhatsApp.replaceAll("{nome}", "Wellen").replaceAll("{imovel}", "Epic Barra");
 
@@ -90,7 +95,7 @@ export function SettingsView({ settings, onChange, onSimulate, onResetLeads, onC
         </Section>
 
         <Section title="Notificações no Telegram" sub="Aviso na hora quando chegar lead novo">
-          <TelegramSetup settings={settings} onChange={onChange} />
+          <TelegramSetup settings={settings} saude={saude} onConferir={onConferir} onTelegram={onTelegram} />
         </Section>
 
         <Section title="Dados" sub="Leads de teste e começo do uso real">
@@ -113,7 +118,7 @@ export function SettingsView({ settings, onChange, onSimulate, onResetLeads, onC
               Começar do zero
             </button>
             <button
-              onClick={() => confirm("Voltar todas as configurações ao padrão?") && onResetSettings()}
+              onClick={() => confirm("Voltar as configurações ao padrão? O Telegram continua como está.") && onResetSettings()}
               className="h-11 rounded-full px-4 text-sm font-semibold text-danger hover:bg-danger-soft"
             >
               Restaurar configurações
@@ -197,11 +202,77 @@ function ListEditor({ items, onChange, placeholder }: { items: string[]; onChang
   );
 }
 
-function TelegramSetup({ settings, onChange }: { settings: Settings; onChange: (patch: Partial<Settings>) => void }) {
+const quando = (ms: number) =>
+  new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+type TelegramProps = { settings: Settings; saude: Saude | null; onConferir: () => Promise<void>; onTelegram: (t: Destino) => void };
+
+// Com os avisos ligados, fica bloqueado: trocar o grupo exige tocar em "Alterar" e confirmar
+function TelegramSetup(props: TelegramProps) {
+  const { settings, saude, onConferir, onTelegram } = props;
+  const [editando, setEditando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+
+  if (editando || !settings.telegramAtivo || !settings.telegramChatId) {
+    return (
+      <TelegramForm
+        settings={settings}
+        onCancelar={editando ? () => setEditando(false) : undefined}
+        onSalvo={(t) => {
+          onTelegram(t);
+          setEditando(false);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-surface-2 p-4">
+        <p className="text-sm font-semibold text-ink">🔒 Avisos ligados{saude?.grupo ? ` em “${saude.grupo}”` : ""}</p>
+        <p className="mt-0.5 text-xs text-muted">ID {settings.telegramChatId}</p>
+        {saude && (
+          <p className={`mt-3 text-sm ${saude.ok ? "text-accent-ink" : "text-danger"}`}>
+            {saude.ok ? "Conexão funcionando" : saude.problemas.join(" ")} · conferido em {quando(saude.em)}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-muted">
+          {saude?.automaticaEm
+            ? `Última verificação diária: ${quando(saude.automaticaEm)}.`
+            : "A verificação diária ainda não rodou."}{" "}
+          Ela não manda mensagem; se algo falhar, aparece um aviso vermelho no painel.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={async () => {
+            setOcupado(true);
+            await onConferir();
+            setOcupado(false);
+          }}
+          disabled={ocupado}
+          className="pill"
+        >
+          {ocupado ? "Verificando…" : "Verificar agora"}
+        </button>
+        <button
+          onClick={() => confirm("Alterar quem recebe os avisos? Se ficar errado, os leads novos deixam de avisar.") && setEditando(true)}
+          className="pill"
+        >
+          Alterar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TelegramForm({ settings, onSalvo, onCancelar }: { settings: Settings; onSalvo: (t: Destino) => void; onCancelar?: () => void }) {
+  const [chatId, setChatId] = useState(settings.telegramChatId);
+  const [ativo, setAtivo] = useState(true);
   const [status, setStatus] = useState<(TelegramStatus & { erro?: string }) | null>(null);
   const [chats, setChats] = useState<TelegramChat[] | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
-  const [ocupado, setOcupado] = useState<"" | "status" | "chats" | "teste">("");
+  const [ocupado, setOcupado] = useState<"" | "status" | "chats" | "teste" | "salvar">("");
 
   const verificar = async () => {
     setOcupado("status");
@@ -228,13 +299,23 @@ function TelegramSetup({ settings, onChange }: { settings: Settings; onChange: (
   const testar = async () => {
     setOcupado("teste");
     setMsg(null);
-    const r = await telegramTeste(settings.telegramChatId);
+    const r = await telegramTeste(chatId);
     setOcupado("");
     setMsg(r.ok ? { ok: true, texto: "Mensagem de teste enviada. Confere no Telegram!" } : { ok: false, texto: r.erro ?? "Erro ao enviar." });
   };
 
+  const salvar = async () => {
+    setOcupado("salvar");
+    setMsg(null);
+    const r = await telegramSalvar(chatId, ativo);
+    setOcupado("");
+    if (!r.ok || !r.config) return setMsg({ ok: false, texto: r.erro ?? "Erro ao salvar." });
+    setMsg({ ok: true, texto: "Salvo." });
+    onSalvo(r.config);
+  };
+
   const pronto = Boolean(status?.configurado);
-  const temChat = /^-?\d{3,20}$/.test(settings.telegramChatId.trim()) || Boolean(status?.chatPadrao);
+  const temChat = /^-?\d{3,20}$/.test(chatId.trim());
   const passo = "flex gap-3";
   const num = (n: number, ok: boolean) => (
     <span
@@ -297,8 +378,8 @@ function TelegramSetup({ settings, onChange }: { settings: Settings; onChange: (
               {ocupado === "chats" ? "Procurando…" : "Procurar conversas"}
             </button>
             <input
-              value={settings.telegramChatId}
-              onChange={(e) => onChange({ telegramChatId: e.target.value })}
+              value={chatId}
+              onChange={(e) => setChatId(e.target.value)}
               placeholder="ou digite o chat id"
               disabled={!pronto}
               className="h-10 w-48 rounded-full border border-line bg-surface-2 px-4 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
@@ -310,11 +391,11 @@ function TelegramSetup({ settings, onChange }: { settings: Settings; onChange: (
                 <li className="text-sm text-muted">Nenhuma conversa ainda. Abra o bot, toque em Iniciar e procure de novo.</li>
               )}
               {chats.map((c) => {
-                const on = settings.telegramChatId === c.id;
+                const on = chatId === c.id;
                 return (
                   <li key={c.id}>
                     <button
-                      onClick={() => onChange({ telegramChatId: c.id })}
+                      onClick={() => setChatId(c.id)}
                       className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm transition ${
                         on ? "bg-accent-soft ring-1 ring-accent" : "bg-surface-2 hover:bg-surface-3"
                       }`}
@@ -333,9 +414,9 @@ function TelegramSetup({ settings, onChange }: { settings: Settings; onChange: (
 
       {/* Passo 3: ligar */}
       <div className={`${passo} ${pronto && temChat ? "" : "opacity-50"}`}>
-        {num(3, pronto && temChat && settings.telegramAtivo)}
+        {num(3, false)}
         <div className="min-w-0 flex-1 space-y-3">
-          <p className="text-sm font-semibold text-ink">Testar e ligar o aviso</p>
+          <p className="text-sm font-semibold text-ink">Testar e salvar</p>
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={testar} disabled={!pronto || !temChat || ocupado !== ""} className="pill">
               {ocupado === "teste" ? "Enviando…" : "Enviar mensagem de teste"}
@@ -343,19 +424,26 @@ function TelegramSetup({ settings, onChange }: { settings: Settings; onChange: (
             <label className="flex cursor-pointer items-center gap-2.5 rounded-full border border-line px-4 py-2 text-sm font-semibold text-ink">
               <input
                 type="checkbox"
-                checked={settings.telegramAtivo}
+                checked={ativo}
                 disabled={!pronto || !temChat}
-                onChange={(e) => onChange({ telegramAtivo: e.target.checked })}
+                onChange={(e) => setAtivo(e.target.checked)}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
               Avisar quando chegar lead novo
             </label>
           </div>
           {msg && <p className={`text-sm ${msg.ok ? "text-accent-ink" : "text-danger"}`}>{msg.texto}</p>}
-          <p className="text-xs text-muted">
-            Por enquanto o aviso sai do servidor rodando no seu Mac: com o sistema desligado, não chega aviso. Quando subir pra Vercel, passa a
-            funcionar 24h.
-          </p>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={salvar} disabled={!pronto || !temChat || ocupado !== ""} className="pill pill-primary">
+              {ocupado === "salvar" ? "Conferindo…" : "Salvar"}
+            </button>
+            {onCancelar && (
+              <button onClick={onCancelar} className="pill">
+                Cancelar
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-muted">Só salva se o bot conseguir escrever nessa conversa.</p>
         </div>
       </div>
     </div>

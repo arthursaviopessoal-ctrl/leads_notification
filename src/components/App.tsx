@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Lead, StageId, Task, dateKey, diaLabel, nextStage, primeiroNome, stageById } from "@/lib/leads";
-import { telegramNovoLead } from "@/lib/telegram";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Lead, Saude, StageId, Task, dateKey, diaLabel, nextStage, primeiroNome, stageById } from "@/lib/leads";
+import { telegramNovoLead, telegramVerificar } from "@/lib/telegram";
 import { useLeads } from "@/lib/useLeads";
 import { useSettings } from "@/lib/useSettings";
 import { Board } from "./Board";
@@ -71,7 +71,7 @@ export default function App() {
         msg: novos.length === 1 ? `🔔 Lead novo: ${novos[0].nome}` : `🔔 ${novos.length} leads novos chegaram`,
       }),
   });
-  const { settings, update: updateSettings, reset: resetSettings } = useSettings();
+  const { settings, update: updateSettings, aplicarTelegram, reset: resetSettings } = useSettings();
   const { leads, tarefas } = api;
   const [now, setNow] = useState(0);
   const [view, setViewState] = useState<View>("inicio");
@@ -87,6 +87,19 @@ export default function App() {
   const [imovel, setImovel] = useState("");
   const [faixa, setFaixa] = useState("");
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
+
+  // Confere os avisos ao abrir e a cada hora com o painel aberto (não manda mensagem)
+  const [saude, setSaude] = useState<Saude | null>(null);
+  const conferirAvisos = useCallback(async () => {
+    const r = await telegramVerificar();
+    if (r.saude) setSaude(r.saude);
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    conferirAvisos();
+    const t = setInterval(conferirAvisos, 60 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [conferirAvisos]);
 
   // Relógio pro "há X min" (atualiza a cada minuto)
   useEffect(() => {
@@ -407,6 +420,20 @@ export default function App() {
             <p className="mt-1 text-sm text-muted sm:text-[15px]">{subtitulo}</p>
           </header>
 
+          {saude && !saude.ok && (
+            <div role="alert" className="mx-4 mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-danger-soft p-4 sm:mx-6">
+              <div className="min-w-0 flex-1 basis-60 text-sm text-ink">
+                <p className="font-semibold text-danger">Atenção: você pode não ser avisado de leads novos</p>
+                {saude.problemas.map((p) => (
+                  <p key={p} className="mt-0.5">{p}</p>
+                ))}
+              </div>
+              {view !== "config" && (
+                <button onClick={() => setView("config")} className="pill shrink-0">Abrir Configurações</button>
+              )}
+            </div>
+          )}
+
           {view === "inicio" && <HomeView leads={leads} tarefas={tarefas} now={now} onGo={setView} />}
 
           {view === "funil" && (
@@ -445,6 +472,12 @@ export default function App() {
             <SettingsView
               settings={settings}
               onChange={updateSettings}
+              saude={saude}
+              onConferir={conferirAvisos}
+              onTelegram={(t) => {
+                aplicarTelegram(t);
+                conferirAvisos();
+              }}
               onSimulate={async () => {
                 const l = api.simulateNew(settings);
                 setToast({ msg: `🔔 Novo lead: ${l.nome} — tarefa de resposta criada para hoje` });
@@ -463,7 +496,7 @@ export default function App() {
               }}
               onResetSettings={() => {
                 resetSettings();
-                setToast({ msg: "Configurações restauradas" });
+                setToast({ msg: "Configurações restauradas (o Telegram ficou como estava)" });
               }}
             />
           )}

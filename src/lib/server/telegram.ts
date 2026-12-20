@@ -28,6 +28,7 @@ type Resposta = {
   result?: unknown;
   description?: string;
   parameters?: { migrate_to_chat_id?: number };
+  migradoPara?: string; // o grupo mudou de ID e a chamada foi refeita no novo
 };
 
 // Quando um grupo vira supergrupo, o Telegram troca o ID dele e recusa o antigo,
@@ -36,8 +37,9 @@ export async function telegram(metodo: string, payload?: object): Promise<Respos
   const r = await chamar(metodo, payload);
   const novoId = r.parameters?.migrate_to_chat_id;
   if (r.ok || !novoId) return r;
-  console.warn(`[telegram] o grupo mudou de ID. Atualize nas Configurações para ${novoId}`);
-  return chamar(metodo, { ...payload, chat_id: String(novoId) });
+  const migradoPara = String(novoId);
+  console.warn(`[telegram] o grupo mudou de ID para ${migradoPara}`);
+  return { ...(await chamar(metodo, { ...payload, chat_id: migradoPara })), migradoPara };
 }
 
 async function chamar(metodo: string, payload?: object) {

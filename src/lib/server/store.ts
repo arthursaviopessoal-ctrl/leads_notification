@@ -6,11 +6,19 @@
 import { neon } from "@neondatabase/serverless";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_SETTINGS, Lead, Settings, Task, tarefaNovoLead } from "@/lib/leads";
+import { DEFAULT_SETTINGS, Lead, Saude, Settings, Task, tarefaNovoLead } from "@/lib/leads";
 
 export type Dados = { leads: Lead[]; tarefas: Task[] };
 // O tema é escolha de cada aparelho, não vai pro servidor
 export type ConfigServidor = Partial<Omit<Settings, "tema">>;
+
+// O destino dos avisos só muda por salvarTelegram. Assim, um aparelho com as
+// configurações antigas abertas não grava o grupo errado por cima.
+export type ConfigTelegram = Partial<Pick<Settings, "telegramAtivo" | "telegramChatId">>;
+const soTelegram = (c: ConfigServidor | null): ConfigTelegram => ({
+  ...(c?.telegramAtivo !== undefined && { telegramAtivo: c.telegramAtivo }),
+  ...(c?.telegramChatId !== undefined && { telegramChatId: c.telegramChatId }),
+});
 
 export type Mudancas = {
   leads?: Lead[];
@@ -26,6 +34,9 @@ interface Backend {
   inserirSeNovo(lead: Lead, tarefa: Task): Promise<boolean>;
   lerConfig(): Promise<ConfigServidor | null>;
   salvarConfig(c: ConfigServidor): Promise<void>;
+  salvarTelegram(t: ConfigTelegram): Promise<void>;
+  lerSaude(): Promise<Saude | null>;
+  salvarSaude(s: Saude): Promise<void>;
 }
 
 // ---------- Postgres (Neon) ----------
@@ -51,6 +62,18 @@ function postgres(url: string): Backend {
     sql`INSERT INTO tarefas (id, dados)
         SELECT e->>'id', e FROM jsonb_array_elements(${JSON.stringify(tarefas)}::jsonb) e
         ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, atualizado = now()`;
+
+  const lerChave = async (chave: string) => {
+    await garantirTabelas();
+    const r = await sql`SELECT valor FROM config WHERE chave = ${chave}`;
+    return r.length ? r[0].valor : null;
+  };
+  const gravarChave = async (chave: string, valor: object) => {
+    await garantirTabelas();
+    await sql`INSERT INTO config (chave, valor) VALUES (${chave}, ${JSON.stringify(valor)}::jsonb)
+              ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor`;
+  };
+  const lerConfig = async () => (await lerChave("settings")) as ConfigServidor | null;
 
   return {
     async carregar() {
@@ -87,16 +110,11 @@ function postgres(url: string): Backend {
       await upsertTarefas([tarefa]);
       return true;
     },
-    async lerConfig() {
-      await garantirTabelas();
-      const r = await sql`SELECT valor FROM config WHERE chave = 'settings'`;
-      return r.length ? (r[0].valor as ConfigServidor) : null;
-    },
-    async salvarConfig(c) {
-      await garantirTabelas();
-      await sql`INSERT INTO config (chave, valor) VALUES ('settings', ${JSON.stringify(c)}::jsonb)
-                ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor`;
-    },
+    lerConfig,
+    salvarConfig: async (c) => gravarChave("settings", { ...c, ...soTelegram(await lerConfig()) }),
+    salvarTelegram: async (t) => gravarChave("settings", { ...(await lerConfig()), ...t }),
+    lerSaude: async () => (await lerChave("saude")) as Saude | null,
+    salvarSaude: (s) => gravarChave("saude", s),
   };
 }
 
@@ -104,7 +122,7 @@ function postgres(url: string): Backend {
 
 function arquivo(): Backend {
   const ARQ = path.join(process.cwd(), ".data", "db.json");
-  type Arq = Dados & { config: ConfigServidor | null };
+  type Arq = Dados & { config: ConfigServidor | null; saude?: Saude | null };
   let fila: Promise<unknown> = Promise.resolve();
 
   const ler = async (): Promise<Arq> => {
@@ -163,7 +181,19 @@ function arquivo(): Backend {
     },
     salvarConfig: (c) =>
       mudar((a) => {
-        a.config = c;
+        a.config = { ...c, ...soTelegram(a.config) };
+      }),
+    salvarTelegram: (t) =>
+      mudar((a) => {
+        a.config = { ...a.config, ...t };
+      }),
+    async lerSaude() {
+      await fila;
+      return (await ler()).saude ?? null;
+    },
+    salvarSaude: (s) =>
+      mudar((a) => {
+        a.saude = s;
       }),
   };
 }

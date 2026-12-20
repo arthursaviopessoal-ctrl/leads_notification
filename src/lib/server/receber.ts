@@ -3,7 +3,7 @@
 
 import { whatsappLink } from "@/lib/leads";
 import { converterLeadMeta, LeadMeta } from "./meta";
-import { configEfetiva, receberLead } from "./store";
+import { configEfetiva, receberLead, store } from "./store";
 import { enviarLead, explicar, resolverChat, telegramToken } from "./telegram";
 
 export type Recebido = { lead: string; novo: boolean; telegram?: string };
@@ -22,6 +22,7 @@ export async function processarLead(meta: LeadMeta): Promise<Recebido> {
   // O lead já está salvo: se o Telegram falhar, não derruba o recebimento
   try {
     const t = await enviarLead({ ...lead, whatsappUrl: whatsappLink(lead, cfg.mensagemWhatsApp) }, chatId);
+    if (t.ok && t.migradoPara && salva) await store().salvarTelegram({ telegramChatId: t.migradoPara });
     return { lead: lead.id, novo, telegram: t.ok ? "enviado" : explicar(t.description) };
   } catch (e) {
     console.error(`[telegram] lead ${lead.id}:`, e);

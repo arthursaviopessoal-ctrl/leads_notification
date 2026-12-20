@@ -62,6 +62,15 @@ export type Settings = {
   telegramChatId: string;
 };
 
+// Resultado da última verificação dos avisos (src/lib/server/saude.ts)
+export type Saude = {
+  em: number;
+  ok: boolean;
+  problemas: string[];
+  grupo?: string;
+  automaticaEm?: number; // última vez que a verificação diária rodou
+};
+
 export const DEFAULT_SETTINGS: Settings = {
   nomeCorretor: "Iago",
   tema: "escuro",

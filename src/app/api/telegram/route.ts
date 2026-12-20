@@ -6,11 +6,15 @@
 //   TELEGRAM_BOT_TOKEN=123456:ABC...   (obrigatório, vem do @BotFather)
 //   TELEGRAM_CHAT_ID=123456789         (usado pelos leads que chegam do Meta)
 
+import { conferirChat, verificar } from "@/lib/server/saude";
+import { store } from "@/lib/server/store";
 import { enviarLead, enviarTeste, explicar, LeadTelegram, resolverChat, telegram, telegramToken } from "@/lib/server/telegram";
 
 type Body =
   | { acao: "status" }
   | { acao: "chats" }
+  | { acao: "verificar" }
+  | { acao: "salvar"; chatId: string; ativo: boolean }
   | { acao: "teste"; chatId?: string }
   | { acao: "lead"; chatId?: string; lead: LeadTelegram };
 
@@ -27,6 +31,16 @@ export async function POST(request: Request) {
   }
 
   const temToken = Boolean(telegramToken());
+
+  // Conferência silenciosa, feita quando o painel abre
+  if (body.acao === "verificar") {
+    try {
+      return Response.json({ ok: true, saude: await verificar() });
+    } catch (e) {
+      console.error("[verificar]", e);
+      return erro("Não consegui fazer a verificação.", 500);
+    }
+  }
 
   if (body.acao === "status") {
     if (!temToken) return Response.json({ ok: true, configurado: false });
@@ -60,6 +74,21 @@ export async function POST(request: Request) {
 
   const chatId = resolverChat(body.chatId);
   if (!chatId) return erro("Informe o chat id nas Configurações (ou TELEGRAM_CHAT_ID no .env.local).");
+
+  // Único jeito de trocar o destino dos avisos: só grava se o bot conseguir escrever lá
+  if (body.acao === "salvar") {
+    if (!body.chatId?.trim()) return erro("Escolha quem recebe os avisos.");
+    const r = await conferirChat(chatId);
+    if (!r.ok) return erro(`Nada foi alterado. ${r.erro}`, 502);
+    const config = { telegramChatId: r.chatId, telegramAtivo: Boolean(body.ativo) };
+    try {
+      await store().salvarTelegram(config);
+    } catch (e) {
+      console.error("[telegram]", e);
+      return erro("Não consegui salvar. Tente de novo.", 500);
+    }
+    return Response.json({ ok: true, config });
+  }
 
   if (body.acao === "teste") {
     const r = await enviarTeste(chatId);

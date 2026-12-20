@@ -1,6 +1,7 @@
 // Porteiro do painel: sem sessão válida, manda pro /login (ou 401 nas APIs).
 // Ficam de fora: a tela de login, a rota de login, o webhook do Meta
-// (protegido pela assinatura do Meta) e a entrada do Make (protegida por chave).
+// (protegido pela assinatura do Meta), a entrada do Make (protegida por chave)
+// e a verificação diária (não devolve nada do painel).
 
 import { NextResponse, type NextRequest } from "next/server";
 import { COOKIE, senhaConfigurada, sessaoValida } from "@/lib/server/sessao";
@@ -23,5 +24,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|login|privacidade|api/login|api/meta|api/make).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|login|privacidade|api/login|api/meta|api/make|api/verificar).*)"],
 };

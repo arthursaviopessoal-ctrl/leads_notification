@@ -71,9 +71,15 @@ export function useSettings() {
         if (Object.keys(patch).some((k) => k !== "tema")) salvarNoServidor(novo);
         return novo;
       }),
+    // Já gravado pela rota do Telegram: só atualiza a tela
+    aplicarTelegram: (t: Pick<Settings, "telegramAtivo" | "telegramChatId">) => setSettings((s) => s && { ...s, ...t }),
+    // Volta tudo ao padrão, menos o Telegram (pra não desligar os avisos sem querer)
     reset: () =>
       setSettings((s) => {
-        const novo = { ...DEFAULT_SETTINGS, tema: s?.tema ?? DEFAULT_SETTINGS.tema };
+        const novo = {
+          ...DEFAULT_SETTINGS,
+          ...(s && { tema: s.tema, telegramAtivo: s.telegramAtivo, telegramChatId: s.telegramChatId }),
+        };
         salvarNoServidor(novo);
         return novo;
       }),

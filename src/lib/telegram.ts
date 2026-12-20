@@ -1,6 +1,6 @@
 "use client";
 
-import { Lead, whatsappLink } from "./leads";
+import { Lead, Saude, Settings, whatsappLink } from "./leads";
 
 // Chama a rota /api/telegram (que roda no servidor e guarda o token).
 async function chamar<T = { ok: boolean; erro?: string }>(body: object): Promise<T & { ok: boolean; erro?: string }> {
@@ -21,6 +21,9 @@ export type TelegramChat = { id: string; nome: string; tipo: string };
 
 export const telegramStatus = () => chamar<TelegramStatus>({ acao: "status" });
 export const telegramChats = () => chamar<{ chats?: TelegramChat[] }>({ acao: "chats" });
+export const telegramVerificar = () => chamar<{ saude?: Saude }>({ acao: "verificar" });
+export const telegramSalvar = (chatId: string, ativo: boolean) =>
+  chamar<{ config?: Pick<Settings, "telegramChatId" | "telegramAtivo"> }>({ acao: "salvar", chatId, ativo });
 export const telegramTeste = (chatId: string) => chamar({ acao: "teste", chatId });
 
 export const telegramNovoLead = (lead: Lead, chatId: string, mensagem: string) =>
