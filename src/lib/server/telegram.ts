@@ -23,7 +23,24 @@ export function resolverChat(chatId?: string) {
   return /^-?\d{3,20}$/.test(id) ? id : null;
 }
 
-export async function telegram(metodo: string, payload?: object) {
+type Resposta = {
+  ok: boolean;
+  result?: unknown;
+  description?: string;
+  parameters?: { migrate_to_chat_id?: number };
+};
+
+// Quando um grupo vira supergrupo, o Telegram troca o ID dele e recusa o antigo,
+// mas informa o novo na resposta: reenvia uma vez pra lá em vez de perder o aviso.
+export async function telegram(metodo: string, payload?: object): Promise<Resposta> {
+  const r = await chamar(metodo, payload);
+  const novoId = r.parameters?.migrate_to_chat_id;
+  if (r.ok || !novoId) return r;
+  console.warn(`[telegram] o grupo mudou de ID. Atualize nas Configurações para ${novoId}`);
+  return chamar(metodo, { ...payload, chat_id: String(novoId) });
+}
+
+async function chamar(metodo: string, payload?: object) {
   const res = await fetch(`${API}/bot${telegramToken()}/${metodo}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -31,7 +48,7 @@ export async function telegram(metodo: string, payload?: object) {
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }));
-  return data as { ok: boolean; result?: unknown; description?: string };
+  return data as Resposta;
 }
 
 // Traduz os erros mais comuns do Telegram pra algo que dá pra resolver
